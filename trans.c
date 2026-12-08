@@ -22,6 +22,70 @@ int is_transpose(int M, int N, int A[N][M], int B[M][N]);
 char transpose_submit_desc[] = "Transpose submission";
 void transpose_submit(int M, int N, int A[N][M], int B[M][N])
 {
+    int i, j, r, c, k;
+    int tmp[8];
+
+    if (M == 32 && N == 32) {
+        for (i = 0; i < N; i += 8) {
+            for (j = 0; j < M; j += 8) {
+                for (r = i; r < i + 8; ++r) {
+                    for (k = 0; k < 8; ++k)
+                        tmp[k] = A[r][j + k];
+                    for (k = 0; k < 8; ++k)
+                        B[j + k][r] = tmp[k];
+                }
+            }
+        }
+        return;
+    }
+
+    if (M == 64 && N == 64) {
+        for (i = 0; i < N; i += 8) {
+            for (j = 0; j < M; j += 8) {
+                /* 转置左上 4×4，暂存右上 4×4。 */
+                for (r = i; r < i + 4; ++r) {
+                    for (k = 0; k < 8; ++k)
+                        tmp[k] = A[r][j + k];
+                    for (k = 0; k < 4; ++k)
+                        B[j + k][r] = tmp[k];
+                    for (k = 0; k < 4; ++k)
+                        B[j + k][r + 4] = tmp[k + 4];
+                }
+
+                /* 把暂存的数据移到最终位置，再填入左下块的转置值。 */
+                for (c = j; c < j + 4; ++c) {
+                    for (k = 0; k < 4; ++k)
+                        tmp[k] = A[i + 4 + k][c];
+                    for (k = 0; k < 4; ++k)
+                        tmp[k + 4] = B[c][i + 4 + k];
+                    for (k = 0; k < 4; ++k)
+                        B[c][i + 4 + k] = tmp[k];
+                    for (k = 0; k < 4; ++k)
+                        B[c + 4][i + k] = tmp[k + 4];
+                }
+
+                /* 转置剩余的右下 4×4。 */
+                for (r = i + 4; r < i + 8; ++r) {
+                    for (k = 0; k < 4; ++k)
+                        tmp[k] = A[r][j + 4 + k];
+                    for (k = 0; k < 4; ++k)
+                        B[j + 4 + k][r] = tmp[k];
+                }
+            }
+        }
+        return;
+    }
+
+    /* 适用于 M=61、N=67，也能处理其他矩形尺寸。 */
+    for (i = 0; i < N; i += 16) {
+        for (j = 0; j < M; j += 16) {
+            for (r = i; r < i + 16 && r < N; ++r) {
+                for (c = j; c < j + 16 && c < M; ++c) {
+                    B[c][r] = A[r][c];
+                }
+            }
+        }
+    }
 }
 
 /*
